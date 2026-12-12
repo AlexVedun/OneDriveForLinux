@@ -9,9 +9,9 @@ use crate::{
 };
 use fuser::{
     BackgroundSession, Config, CopyFileRangeFlags, Errno, FileAttr, FileHandle, FileType,
-    Filesystem, FopenFlags, Generation, INodeNo, MountOption, OpenAccMode, OpenFlags, ReplyAttr,
-    ReplyCreate, ReplyData, ReplyDirectory, ReplyDirectoryPlus, ReplyEmpty, ReplyEntry, ReplyLseek,
-    ReplyOpen, ReplyStatfs, ReplyWrite, ReplyXattr, Request,
+    Filesystem, FopenFlags, Generation, INodeNo, MountOption, OpenAccMode, OpenFlags, Owner,
+    ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyDirectoryPlus, ReplyEmpty, ReplyEntry,
+    ReplyLseek, ReplyOpen, ReplyStatfs, ReplyWrite, ReplyXattr, Request,
 };
 use onedrive_cache::CacheStore;
 use std::collections::{HashMap, HashSet};
@@ -2702,6 +2702,7 @@ fn map_loader_error(error: io::Error) -> Errno {
     }
 }
 
+// The mount supplies fixed ownership and permissions, with no setuid or setgid bits.
 impl Filesystem for VirtualFuse {
     fn lookup(&self, _request: &Request, parent: INodeNo, name: &OsStr, reply: ReplyEntry) {
         let Some(name) = name.to_str() else {
@@ -2787,6 +2788,7 @@ impl Filesystem for VirtualFuse {
         _chgtime: Option<std::time::SystemTime>,
         _bkuptime: Option<std::time::SystemTime>,
         flags: Option<fuser::BsdFileFlags>,
+        _kill_suid_gid: bool,
         reply: ReplyAttr,
     ) {
         if uid.is_some() || gid.is_some() || flags.is_some() {
@@ -2963,6 +2965,8 @@ impl Filesystem for VirtualFuse {
         _mode: u32,
         _umask: u32,
         flags: i32,
+        _kill_suid_gid: bool,
+        _owner: Owner,
         reply: ReplyCreate,
     ) {
         let Some(name) = name.to_str() else {
@@ -2992,6 +2996,7 @@ impl Filesystem for VirtualFuse {
         mode: u32,
         _umask: u32,
         _rdev: u32,
+        _owner: Owner,
         reply: ReplyEntry,
     ) {
         let result = name
@@ -3025,6 +3030,7 @@ impl Filesystem for VirtualFuse {
         name: &OsStr,
         _mode: u32,
         _umask: u32,
+        _owner: Owner,
         reply: ReplyEntry,
     ) {
         let result = name
@@ -3059,6 +3065,7 @@ impl Filesystem for VirtualFuse {
         new_parent: INodeNo,
         new_name: &OsStr,
         flags: fuser::RenameFlags,
+        _owner: Option<Owner>,
         reply: ReplyEmpty,
     ) {
         let result = name
@@ -3074,7 +3081,14 @@ impl Filesystem for VirtualFuse {
         }
     }
 
-    fn open(&self, _request: &Request, inode: INodeNo, flags: OpenFlags, reply: ReplyOpen) {
+    fn open(
+        &self,
+        _request: &Request,
+        inode: INodeNo,
+        flags: OpenFlags,
+        _kill_suid_gid: bool,
+        reply: ReplyOpen,
+    ) {
         match self.open_file(inode.0, flags) {
             Ok(handle) => reply.opened(
                 FileHandle(handle),
